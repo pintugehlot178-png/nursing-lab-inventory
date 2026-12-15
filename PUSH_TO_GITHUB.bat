@@ -34,10 +34,8 @@ echo.
 echo [3/3] Uploading to GitHub repository...
 git remote get-url origin >nul 2>nul
 if errorlevel 1 (
-    echo [INFO] No GitHub 'origin' remote linked yet.
-    echo Run: git remote add origin https://github.com/pintugehlot178-png/nursing-lab-inventory.git
-    pause
-    exit /b
+    echo [INFO] Linking default GitHub repository: https://github.com/pintugehlot178-png/nursing-lab-inventory.git
+    git remote add origin https://github.com/pintugehlot178-png/nursing-lab-inventory.git
 )
 
 git push -u origin main

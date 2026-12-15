@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login &mdash; J &amp; D Institute of Nursing Lab Inventory</title>
+  <link rel="icon" type="image/webp" href="{{ url_for('static', filename='logo.webp') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+<body class="login-body">
+  <div class="login-card">
+    <div class="login-brand">
+      <img src="{{ url_for('static', filename='logo.webp') }}" alt="J &amp; D Institute of Nursing Logo" class="brand-logo brand-logo-lg" />
+      <div>
+        <h1>J &amp; D Institute of Nursing Lab Inventory</h1>
+        <span class="subtitle">Coordinator &amp; Admin Portal</span>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="login-error">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('login') }}" class="login-form" autocomplete="off">
+      <div class="field">
+        <label for="username">Login ID</label>
+        <input type="text" id="username" name="username" class="input" value="{{ username or '' }}" placeholder="e.g. admin or neha" autofocus required />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" class="input" placeholder="Enter password" required />
+      </div>
+      <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+    </form>
+
+    <div class="demo-box">
+      <div class="demo-title">Default Accounts (Quick Fill)</div>
+      <div class="demo-grid">
+        <button type="button" class="demo-chip" onclick="fillLogin('admin','admin123')">
+          <strong>Admin</strong> (All Labs) &middot; <code>admin / admin123</code>
+        </button>
+        <button type="button" class="demo-chip" onclick="fillLogin('neha','tutor123')">
+          <strong>Tutor</strong> (Foundation) &middot; <code>neha / tutor123</code>
+        </button>
+        <button type="button" class="demo-chip" onclick="fillLogin('meera','tutor123')">
+          <strong>Tutor</strong> (OBG/Pedia) &middot; <code>meera / tutor123</code>
+        </button>
+        <button type="button" class="demo-chip" onclick="fillLogin('kavita','tutor123')">
+          <strong>Tutor</strong> (Community) &middot; <code>kavita / tutor123</code>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function fillLogin(u, p) {
+      document.getElementById("username").value = u;
+      document.getElementById("password").value = p;
+      document.querySelector(".login-form").submit();
+    }
+  </script>
+</body>
+</html>

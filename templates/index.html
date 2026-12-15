@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>J &amp; D Institute of Nursing Lab Inventory</title>
+  <link rel="icon" type="image/webp" href="{{ url_for('static', filename='logo.webp') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="topbar-inner">
+      <div class="brand brand-clickable" onclick="switchTab('dashboard')" title="Go to Dashboard">
+        <img src="{{ url_for('static', filename='logo.webp') }}" alt="J &amp; D Institute of Nursing Logo" class="brand-logo" />
+        <div>
+          <h1>J &amp; D Institute of Nursing Lab Inventory</h1>
+          <span class="subtitle" id="userSubtitle">
+            {{ user.full_name }} &middot;
+            {% if user.role == 'admin' %}Admin (All Labs){% else %}Coordinator: {{ labs|join(', ') or 'No Lab Assigned' }}{% endif %}
+          </span>
+        </div>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Main Navigation">
+        <button class="tab-btn active" data-tab="dashboard" role="tab" aria-selected="true" title="Alt+0">
+          Dashboard
+        </button>
+        <button class="tab-btn" data-tab="stock" role="tab" aria-selected="false" title="Alt+1">
+          Stock &amp; Dummies
+        </button>
+        <button class="tab-btn" data-tab="stock-in" role="tab" aria-selected="false" title="Alt+2">
+          Stock In
+        </button>
+        <button class="tab-btn" data-tab="issue" role="tab" aria-selected="false" title="Alt+3">
+          Issue &amp; Return
+        </button>
+        <button class="tab-btn" data-tab="damage" role="tab" aria-selected="false" title="Alt+4">
+          Damage &amp; Audit
+        </button>
+        <button class="tab-btn" data-tab="reports" role="tab" aria-selected="false" title="Alt+5">
+          Reports
+        </button>
+      </nav>
+      <div class="topbar-actions">
+        {% if user.role == 'admin' %}
+        <button type="button" class="btn btn-outline btn-sm" onclick="openAdminModal()" title="Manage Tutors &amp; Assign Labs">
+          Tutors &amp; Labs
+        </button>
+        {% endif %}
+        <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm">Logout</a>
+      </div>
+    </div>
+  </header>
+
+  <div id="toast" class="toast no-print" role="status" aria-live="polite"></div>
+
+  <!-- Print-only Header -->
+  <div id="printHeader" class="print-only">
+    <div class="print-title-row">
+      <div class="print-brand">
+        <img src="{{ url_for('static', filename='logo.webp') }}" alt="J &amp; D Institute of Nursing Logo" class="print-logo" />
+        <div>
+          <h2 id="printReportTitle">J &amp; D Institute of Nursing Lab Inventory</h2>
+          <div id="printReportMeta" class="print-meta"></div>
+        </div>
+      </div>
+      <div id="printTimestamp" class="print-meta"></div>
+    </div>
+  </div>
+
+  <!-- Custom Report / Label Print Container -->
+  <div id="customPrintArea" class="custom-print-area"></div>
+
+  <main class="container main-workspace">
+    <!-- ==================== DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab-panel active" role="tabpanel">
+      <div class="dash-head">
+        <div>
+          <h2 class="dash-title">Overview</h2>
+          <p class="dash-sub" id="dashDateSub"></p>
+        </div>
+        <div class="dash-quick-actions">
+          <button type="button" class="btn btn-primary" onclick="openItemModal()">+ Add Item</button>
+          <button type="button" class="btn btn-outline" onclick="switchTab('issue')">Issue Item</button>
+          <button type="button" class="btn btn-outline" onclick="switchTab('stock-in')">Stock In</button>
+        </div>
+      </div>
+
+      <div class="summary-grid dash-kpi-grid">
+        <div class="summary-card" onclick="switchTab('stock')">
+          <div class="card-label">Total Items</div>
+          <div class="card-value" id="dashTotalItems">0</div>
+          <div class="card-sub" id="dashTotalUnits">0 total units</div>
+        </div>
+        <div class="summary-card summary-info" onclick="switchTab('issue')">
+          <div class="card-label">Issued Out</div>
+          <div class="card-value" id="dashIssuedOut">0</div>
+          <div class="card-sub" id="dashIssuedQty">0 units active</div>
+        </div>
+        <div class="summary-card summary-warn" onclick="jumpToStockAlerts()">
+          <div class="card-label">Low Stock &amp; Expiry</div>
+          <div class="card-value" id="dashAlerts">0</div>
+          <div class="card-sub" id="dashAlertsSub">0 low &middot; 0 expiring &le;60d</div>
+        </div>
+        <div class="summary-card summary-danger" onclick="jumpToDamagedStock()">
+          <div class="card-label">Damaged / Condemned</div>
+          <div class="card-value" id="dashDamaged">0</div>
+          <div class="card-sub">Needs repair or replaced</div>
+        </div>
+      </div>
+
+      <div class="dash-grid">
+        <div class="dash-panel">
+          <div class="dash-panel-head">
+            <h3>Needs Attention <span class="muted-text">(Low Stock &amp; Expiry &le;60d)</span></h3>
+            <button type="button" class="btn-link" onclick="jumpToStockAlerts()">View all &rarr;</button>
+          </div>
+          <div id="dashAlertsList" class="dash-list"></div>
+        </div>
+
+        <div class="dash-panel">
+          <div class="dash-panel-head">
+            <h3>Active Issues <span class="muted-text">(Pending Return)</span></h3>
+            <button type="button" class="btn-link" onclick="switchTab('issue')">Open register &rarr;</button>
+          </div>
+          <div id="dashIssuesList" class="dash-list"></div>
+        </div>
+      </div>
+
+      <div class="dash-grid">
+        <div class="dash-panel">
+          <div class="dash-panel-head">
+            <h3>Labs Overview</h3>
+            <button type="button" class="btn-link" onclick="openReportType('consolidated_qty')">Qty-Only Report &rarr;</button>
+          </div>
+          <div id="dashLabsList" class="dash-list"></div>
+        </div>
+
+        <div class="dash-panel">
+          <div class="dash-panel-head">
+            <h3>Bi-Annual Audits <span class="muted-text" id="dashAuditYearLabel">(May &amp; November)</span></h3>
+            <button type="button" class="btn-link" onclick="switchTab('damage')">Manage audits &rarr;</button>
+          </div>
+          <div id="dashAuditList" class="dash-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 1: STOCK & DUMMIES ==================== -->
+    <section id="tab-stock" class="tab-panel" role="tabpanel">
+      <div class="toolbar no-print">
+        <div class="filters">
+          <input type="text" id="stockSearch" class="input search-input" placeholder="Scan barcode or search code / item name..." autocomplete="off" />
+          <div class="lab-select-wrap">
+            <select id="stockLabFilter" class="input lab-dropdown" data-all-label="All Labs">
+              <option value="">All Labs</option>
+              {% for lab in labs %}
+              <option value="{{ lab }}">{{ lab }}</option>
+              {% endfor %}
+            </select>
+            {% if user.role == 'admin' %}
+            <button type="button" class="btn btn-outline btn-plus" onclick="openQuickAddLabModal('stockLabFilter')" title="Add New Lab Name">+</button>
+            {% endif %}
+          </div>
+          <select id="stockStatusFilter" class="input">
+            <option value="">All Statuses</option>
+            {% for st in statuses %}
+            <option value="{{ st }}">{{ st }}</option>
+            {% endfor %}
+          </select>
+          <label class="checkbox-pill">
+            <input type="checkbox" id="stockAlertOnly" />
+            <span>Alerts Only</span>
+          </label>
+          <button type="button" class="btn btn-ghost" onclick="resetStockFilters()">Reset</button>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-primary" onclick="openItemModal()">+ Add Item</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Item Name</th>
+              <th>Lab</th>
+              <th>Type</th>
+              <th class="num">Avail</th>
+              <th class="num">Min</th>
+              <th>Status</th>
+              <th>Nearest Expiry / Alerts</th>
+              <th>Notes</th>
+              <th class="no-print">Action</th>
+            </tr>
+          </thead>
+          <tbody id="stockTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: STOCK IN ==================== -->
+    <section id="tab-stock-in" class="tab-panel" role="tabpanel">
+      <form id="stockInForm" class="quick-card no-print" autocomplete="off">
+        <div class="quick-card-header">
+          <h2>Restock / Log Stock In</h2>
+          <span class="hint">Automatically adds quantity to available stock</span>
+        </div>
+        <div class="form-grid form-grid-stockin">
+          <div class="field field-wide">
+            <label for="stockInItemSearch">Item (Code / Name / Barcode) *</label>
+            <div class="picker" id="stockInPicker">
+              <input type="text" id="stockInItemSearch" class="input picker-input" placeholder="Type code or item name &amp; press Enter..." required />
+              <input type="hidden" id="stockInItemId" />
+              <div class="picker-menu"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="stockInQty">Qty Added *</label>
+            <input type="number" id="stockInQty" class="input" min="1" step="1" required placeholder="e.g. 20" />
+          </div>
+          <div class="field">
+            <label for="stockInInvoice">Invoice / PO #</label>
+            <input type="text" id="stockInInvoice" class="input" placeholder="INV-1024" />
+          </div>
+          <div class="field">
+            <label for="stockInExpiry">Expiry Date (Optional)</label>
+            <input type="date" id="stockInExpiry" class="input" />
+          </div>
+          <div class="field">
+            <label for="stockInDate">Date Received</label>
+            <input type="date" id="stockInDate" class="input" required />
+          </div>
+          <div class="field">
+            <label for="stockInBy">Entered By *</label>
+            <input type="text" id="stockInBy" class="input" required placeholder="Coordinator name" />
+          </div>
+          <div class="field field-submit">
+            <button type="submit" class="btn btn-primary btn-full">+ Add Stock</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="toolbar no-print">
+        <div class="filters">
+          <input type="text" id="stockInFilterQ" class="input search-input" placeholder="Search invoice, item, entered by..." />
+          <select id="stockInFilterLab" class="input lab-dropdown" data-all-label="All Labs">
+            <option value="">All Labs</option>
+            {% for lab in labs %}
+            <option value="{{ lab }}">{{ lab }}</option>
+            {% endfor %}
+          </select>
+          <input type="date" id="stockInFrom" class="input" title="From Date" />
+          <input type="date" id="stockInTo" class="input" title="To Date" />
+          <button type="button" class="btn btn-ghost" onclick="resetStockInFilters()">Reset</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Date Received</th>
+              <th>Code</th>
+              <th>Item Name</th>
+              <th>Lab</th>
+              <th class="num">Qty Added</th>
+              <th>Invoice / PO</th>
+              <th>Expiry Date</th>
+              <th>Entered By</th>
+            </tr>
+          </thead>
+          <tbody id="stockInTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ISSUE & RETURN ==================== -->
+    <section id="tab-issue" class="tab-panel" role="tabpanel">
+      <form id="issueForm" class="quick-card no-print" autocomplete="off">
+        <div class="quick-card-header">
+          <h2>Issue Item</h2>
+          <span class="hint">Deducts from available stock &amp; sets 0-qty dummies to In_Use</span>
+        </div>
+        <div class="form-grid form-grid-issue">
+          <div class="field field-wide">
+            <label for="issueItemSearch">Item (Code / Name / Barcode) *</label>
+            <div class="picker" id="issuePicker">
+              <input type="text" id="issueItemSearch" class="input picker-input" placeholder="Scan or search item..." required />
+              <input type="hidden" id="issueItemId" />
+              <div class="picker-menu"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="issueQty">Qty Issued *</label>
+            <input type="number" id="issueQty" class="input" min="1" step="1" value="1" required />
+          </div>
+          <div class="field">
+            <label for="issueLab">Lab *</label>
+            <select id="issueLab" class="input lab-dropdown" required>
+              {% for lab in labs %}
+              <option value="{{ lab }}">{{ lab }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="issueBatch">Course / Batch *</label>
+            <input type="text" id="issueBatch" class="input" list="batchSuggestions" placeholder="e.g. B.Sc 1st Yr" required />
+            <datalist id="batchSuggestions">
+              <option value="B.Sc 1st Yr"></option>
+              <option value="B.Sc 2nd Yr"></option>
+              <option value="B.Sc 3rd Yr"></option>
+              <option value="B.Sc 4th Yr"></option>
+              <option value="GNM 1st Yr"></option>
+              <option value="GNM 2nd Yr"></option>
+              <option value="GNM 3rd Yr"></option>
+              <option value="P.B.B.Sc"></option>
+              <option value="M.Sc Nursing"></option>
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="issueFaculty">Faculty / Group *</label>
+            <input type="text" id="issueFaculty" class="input" placeholder="Dr. Rao / Group A" required />
+          </div>
+          <div class="field">
+            <label for="issueCoordinator">Coordinator *</label>
+            <input type="text" id="issueCoordinator" class="input" placeholder="Coordinator name" required />
+          </div>
+          <div class="field">
+            <label for="issueDate">Issue Date</label>
+            <input type="date" id="issueDate" class="input" required />
+          </div>
+          <div class="field field-submit">
+            <button type="submit" class="btn btn-primary btn-full">Issue Item</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="toolbar no-print">
+        <div class="filters">
+          <input type="text" id="issueFilterQ" class="input search-input" placeholder="Search item, batch, faculty, coordinator..." />
+          <select id="issueFilterLab" class="input lab-dropdown" data-all-label="All Labs">
+            <option value="">All Labs</option>
+            {% for lab in labs %}
+            <option value="{{ lab }}">{{ lab }}</option>
+            {% endfor %}
+          </select>
+          <select id="issueFilterStatus" class="input">
+            <option value="">All Statuses</option>
+            <option value="Issued">Issued (Active)</option>
+            <option value="Returned">Returned</option>
+            <option value="Damaged/Missing">Damaged/Missing</option>
+          </select>
+          <input type="date" id="issueFrom" class="input" title="From Date" />
+          <input type="date" id="issueTo" class="input" title="To Date" />
+          <button type="button" class="btn btn-ghost" onclick="resetIssueFilters()">Reset</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Date</th>
+              <th>Lab</th>
+              <th>Course / Batch</th>
+              <th>Faculty / Group</th>
+              <th>Item</th>
+              <th class="num">Issued</th>
+              <th class="num">Returned</th>
+              <th class="num">Used</th>
+              <th>Status</th>
+              <th>Coordinator</th>
+              <th class="no-print">Action</th>
+            </tr>
+          </thead>
+          <tbody id="issueTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: DAMAGE & AUDIT ==================== -->
+    <section id="tab-damage" class="tab-panel" role="tabpanel">
+      <div class="quick-card biannual-card no-print">
+        <div class="quick-card-header">
+          <div>
+            <h2>Bi-Annual Physical Audit Schedule (May &amp; November)</h2>
+            <span class="hint">Two scheduled audits per year for each lab</span>
+          </div>
+          <div class="filters">
+            <label for="auditYearSelect" class="muted-text">Year:</label>
+            <select id="auditYearSelect" class="input" style="width:90px"></select>
+          </div>
+        </div>
+        <div id="biannualGrid" class="biannual-grid"></div>
+      </div>
+
+      <form id="damageForm" class="quick-card no-print" autocomplete="off">
+        <div class="quick-card-header">
+          <h2>Log Damage, Repair, Condemn or Audit Check</h2>
+          <span class="hint">Damage/Condemn deducts stock; Repair restores Available status</span>
+        </div>
+        <div class="form-grid form-grid-damage">
+          <div class="field field-wide">
+            <label for="damageItemSearch">Item (Code / Name / Barcode) *</label>
+            <div class="picker" id="damagePicker">
+              <input type="text" id="damageItemSearch" class="input picker-input" placeholder="Scan or search item..." required />
+              <input type="hidden" id="damageItemId" />
+              <div class="picker-menu"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="damageType">Log Type *</label>
+            <select id="damageType" class="input" required>
+              <option value="Damage">Damage</option>
+              <option value="Repair">Repair</option>
+              <option value="Condemn">Condemn</option>
+              <option value="Audit_Check">Audit_Check</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="damageQty">Qty Affected *</label>
+            <input type="number" id="damageQty" class="input" min="0" step="1" value="1" required />
+          </div>
+          <div class="field">
+            <label for="damageCost">Cost (₹)</label>
+            <input type="number" id="damageCost" class="input" min="0" step="0.01" value="0" />
+          </div>
+          <div class="field">
+            <label for="damageDate">Log Date</label>
+            <input type="date" id="damageDate" class="input" required />
+          </div>
+          <div class="field">
+            <label for="damageBy">Logged By *</label>
+            <input type="text" id="damageBy" class="input" placeholder="Coordinator name" required />
+          </div>
+          <div class="field field-wide">
+            <label for="damageRemarks">Remarks</label>
+            <input type="text" id="damageRemarks" class="input" placeholder="Issue details, repair vendor, or physical count verification..." />
+          </div>
+          <div class="field field-submit">
+            <button type="submit" class="btn btn-primary btn-full">Log Entry</button>
+          </div>
+        </div>
+        <div id="repairOptionRow" class="repair-option hidden">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="restoreQtyOnRepair" checked />
+            <span>Add Qty Affected back to Available Stock upon Repair completion</span>
+          </label>
+        </div>
+        <div id="auditCycleRow" class="repair-option hidden">
+          <label class="checkbox-inline">
+            <span>Bi-Annual Audit Cycle:</span>
+            <select id="damageAuditCycle" class="input" style="width:auto"></select>
+          </label>
+        </div>
+      </form>
+
+      <div class="toolbar no-print">
+        <div class="filters">
+          <input type="text" id="damageFilterQ" class="input search-input" placeholder="Search item, remarks, logged by..." />
+          <select id="damageFilterLab" class="input lab-dropdown" data-all-label="All Labs">
+            <option value="">All Labs</option>
+            {% for lab in labs %}
+            <option value="{{ lab }}">{{ lab }}</option>
+            {% endfor %}
+          </select>
+          <select id="damageFilterType" class="input">
+            <option value="">All Types</option>
+            <option value="Damage">Damage</option>
+            <option value="Repair">Repair</option>
+            <option value="Condemn">Condemn</option>
+            <option value="Audit_Check">Audit_Check</option>
+          </select>
+          <select id="damageFilterCycle" class="input">
+            <option value="">All Cycles</option>
+          </select>
+          <input type="date" id="damageFrom" class="input" title="From Date" />
+          <input type="date" id="damageTo" class="input" title="To Date" />
+          <button type="button" class="btn btn-ghost" onclick="resetDamageFilters()">Reset</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Date</th>
+              <th>Log Type</th>
+              <th>Audit Cycle</th>
+              <th>Lab</th>
+              <th>Item</th>
+              <th class="num">Qty Affected</th>
+              <th class="num">Cost</th>
+              <th>Remarks</th>
+              <th>Logged By</th>
+            </tr>
+          </thead>
+          <tbody id="damageTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: REPORTS (DEDICATED) ==================== -->
+    <section id="tab-reports" class="tab-panel" role="tabpanel">
+      <div class="dash-head no-print">
+        <div>
+          <h2 class="dash-title">Reports &amp; Barcode Labels</h2>
+          <p class="dash-sub">Select a report type, customize columns, export to Excel/CSV, or print.</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="reportExportCsvBtn" class="btn btn-outline" onclick="exportCustomReportCSV()">Export CSV / Excel</button>
+          <button type="button" class="btn btn-primary" onclick="printCustomReport()">Print Report / Labels</button>
+        </div>
+      </div>
+
+      <!-- Report Type Cards -->
+      <div class="report-type-pills no-print" id="reportTypePills">
+        <button type="button" class="report-pill active" data-rtype="consolidated_qty">
+          <strong>Qty-Only Equipment Summary</strong>
+          <span>Clubs same equipment into 1 line</span>
+        </button>
+        <button type="button" class="report-pill" data-rtype="labels">
+          <strong>Instrument Barcode Labels</strong>
+          <span>Auto-generated printable tags</span>
+        </button>
+        <button type="button" class="report-pill" data-rtype="stock">
+          <strong>Stock &amp; Expiry Report</strong>
+          <span>Master inventory &amp; alerts</span>
+        </button>
+        <button type="button" class="report-pill" data-rtype="issues">
+          <strong>Issue &amp; Return Register</strong>
+          <span>Date-range issuing records</span>
+        </button>
+        <button type="button" class="report-pill" data-rtype="damage_audit">
+          <strong>Damage &amp; Bi-Annual Audit</strong>
+          <span>Repairs &amp; May/Nov audits</span>
+        </button>
+      </div>
+
+      <input type="hidden" id="reportTypeSelect" value="consolidated_qty" />
+
+      <div class="quick-card no-print">
+        <div class="reports-controls">
+          <div class="field">
+            <label for="reportLabFilter">Lab</label>
+            <select id="reportLabFilter" class="input lab-dropdown" data-all-label="All Labs">
+              <option value="">All Labs</option>
+              {% for lab in labs %}
+              <option value="{{ lab }}">{{ lab }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="reportStatusFilter">Status / Type</label>
+            <select id="reportStatusFilter" class="input">
+              <option value="">All</option>
+            </select>
+          </div>
+          <div class="field" id="reportDateFromWrap">
+            <label for="reportFromDate">From Date</label>
+            <input type="date" id="reportFromDate" class="input" />
+          </div>
+          <div class="field" id="reportDateToWrap">
+            <label for="reportToDate">To Date</label>
+            <input type="date" id="reportToDate" class="input" />
+          </div>
+          <div class="field" id="reportSearchWrap">
+            <label for="reportSearchQ">Search</label>
+            <input type="text" id="reportSearchQ" class="input" placeholder="Filter item / code..." />
+          </div>
+          <div class="field">
+            <label for="reportPresetSelect">Saved Presets</label>
+            <div class="lab-select-wrap">
+              <select id="reportPresetSelect" class="input">
+                <option value="">-- Load Preset --</option>
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" onclick="saveCurrentReportPreset()">Save</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="reportColumnsBar" class="columns-bar" style="margin-bottom:0">
+          <span class="columns-title">Columns:</span>
+          <div id="reportColumnChecks" class="columns-checks"></div>
+        </div>
+
+        <div id="labelOptionsBar" class="columns-bar hidden" style="margin-bottom:0">
+          <span class="columns-title">Label Options:</span>
+          <label class="checkbox-inline">
+            <input type="radio" name="labelCountMode" value="per_item" checked />
+            <span>1 Label per Item</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="radio" name="labelCountMode" value="per_qty" />
+            <span>1 Label per Available Unit (Qty)</span>
+          </label>
+          <label class="checkbox-inline">
+            <span>Grid:</span>
+            <select id="labelGridCols" class="input" style="width:auto;height:28px">
+              <option value="3">Compact (3 per row)</option>
+              <option value="2">Standard (2 per row)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div id="reportPreviewContainer" class="report-preview-full"></div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: ADD / EDIT ITEM ==================== -->
+  <div id="itemModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="itemModalTitle">+ Add New Item</h3>
+        <button type="button" class="icon-close" onclick="closeItemModal()" aria-label="Close">&times;</button>
+      </div>
+      <form id="itemModalForm" autocomplete="off">
+        <input type="hidden" id="modalItemId" />
+        <div class="modal-grid">
+          <div class="field">
+            <label for="modalLabName">Lab Name *</label>
+            <div class="lab-select-wrap">
+              <select id="modalLabName" class="input lab-dropdown" required>
+                {% for lab in labs %}
+                <option value="{{ lab }}">{{ lab }}</option>
+                {% endfor %}
+              </select>
+              {% if user.role == 'admin' %}
+              <button type="button" class="btn btn-outline btn-plus" onclick="openQuickAddLabModal('modalLabName')" title="Add New Lab Name">+</button>
+              {% endif %}
+            </div>
+          </div>
+          <div class="field">
+            <label for="modalItemCode">Item Code (Auto-Generated)</label>
+            <div class="lab-select-wrap">
+              <input type="text" id="modalItemCode" class="input" placeholder="Auto-generated" />
+              <button type="button" id="regenCodeBtn" class="btn btn-outline btn-sm" onclick="refreshAutoCode()" title="Regenerate code">Auto</button>
+            </div>
+          </div>
+          <div class="field modal-span-2">
+            <label for="modalItemName">Item Name *</label>
+            <input type="text" id="modalItemName" class="input" placeholder="e.g. Adult CPR Manikin" required />
+          </div>
+          <div class="field">
+            <label for="modalAvailQty">Available Qty *</label>
+            <input type="number" id="modalAvailQty" class="input" min="0" value="1" required />
+          </div>
+          <div class="field">
+            <label for="modalMinQty">Min Alert Qty *</label>
+            <input type="number" id="modalMinQty" class="input" min="0" value="1" required />
+          </div>
+          <div class="field">
+            <label for="modalStatus">Status</label>
+            <select id="modalStatus" class="input">
+              {% for st in statuses %}
+              <option value="{{ st }}">{{ st }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field field-checkbox">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="modalIsDummy" />
+              <span>Dummy / Reusable Asset</span>
+            </label>
+          </div>
+          <div class="field modal-span-2">
+            <label for="modalNotes">Notes</label>
+            <input type="text" id="modalNotes" class="input" placeholder="Optional storage location or model notes" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeItemModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: QUICK ADD LAB (+) ==================== -->
+  <div id="quickLabModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3>+ Add New Lab Name</h3>
+        <button type="button" class="icon-close" onclick="closeQuickAddLabModal()" aria-label="Close">&times;</button>
+      </div>
+      <form id="quickLabForm" autocomplete="off">
+        <div class="modal-grid">
+          <div class="field modal-span-2">
+            <label for="quickLabName">Lab Name *</label>
+            <input type="text" id="quickLabName" class="input" placeholder="e.g. Anatomy &amp; Physiology Lab" required />
+          </div>
+          <div class="field modal-span-2">
+            <label for="quickLabPrefix">Code Prefix (Optional, e.g. ANA)</label>
+            <input type="text" id="quickLabPrefix" class="input" maxlength="5" placeholder="Auto-derived if left blank" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeQuickAddLabModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Lab</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RETURN / CLOSE ISSUE ==================== -->
+  <div id="returnModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3>Return / Close Issue</h3>
+        <button type="button" class="icon-close" onclick="closeReturnModal()" aria-label="Close">&times;</button>
+      </div>
+      <form id="returnModalForm" autocomplete="off">
+        <input type="hidden" id="retIssueId" />
+        <input type="hidden" id="retQtyIssued" />
+        <input type="hidden" id="retIsDummy" />
+        <div id="returnItemSummary" class="return-summary"></div>
+        <div class="modal-grid">
+          <div class="field">
+            <label for="retQtyReturned">Qty Returned *</label>
+            <input type="number" id="retQtyReturned" class="input" min="0" required />
+          </div>
+          <div class="field">
+            <label for="retQtyUsed">Qty Used (Consumables) *</label>
+            <input type="number" id="retQtyUsed" class="input" min="0" required />
+          </div>
+          <div class="field modal-span-2">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="retDamagedMissing" />
+              <span>Flag as <strong>Damaged/Missing</strong> (auto-checked if short)</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeReturnModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Confirm Return</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADMIN TUTORS & LABS ==================== -->
+  {% if user.role == 'admin' %}
+  <div id="adminModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <h3>Admin Console &mdash; Tutors &amp; Lab Assignments</h3>
+        <button type="button" class="icon-close" onclick="closeAdminModal()" aria-label="Close">&times;</button>
+      </div>
+      <div class="reports-body">
+        <div id="createdCredBanner" class="cred-banner hidden"></div>
+
+        <form id="adminTutorForm" class="quick-card" autocomplete="off">
+          <div class="quick-card-header">
+            <h2 id="tutorFormHeading">Add New Tutor &amp; Assign Lab</h2>
+            <span class="hint">Tutor receives Login ID &amp; Password to manage only their assigned lab(s)</span>
+          </div>
+          <input type="hidden" id="editTutorId" />
+          <div class="form-grid form-grid-admin">
+            <div class="field">
+              <label for="tutorFullName">Tutor Full Name *</label>
+              <input type="text" id="tutorFullName" class="input" placeholder="e.g. Ms. Priya Nair" required />
+            </div>
+            <div class="field">
+              <label for="tutorUsername">Login ID *</label>
+              <input type="text" id="tutorUsername" class="input" placeholder="e.g. priya" required />
+            </div>
+            <div class="field">
+              <label for="tutorPassword">Password <span class="muted-text" id="tutorPassHint">(auto if blank)</span></label>
+              <div class="lab-select-wrap">
+                <input type="text" id="tutorPassword" class="input" placeholder="Leave blank to auto-generate" />
+                <button type="button" class="btn btn-outline btn-sm" onclick="genRandomTutorPass()">Gen</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>Assign Lab(s) <button type="button" class="btn-link" onclick="openQuickAddLabModal(null)">+ Add Lab</button></label>
+              <div id="tutorLabCheckboxes" class="tutor-lab-checks"></div>
+            </div>
+            <div class="field field-submit">
+              <button type="submit" class="btn btn-primary btn-full" id="tutorSaveBtn">Add Tutor</button>
+            </div>
+          </div>
+          <div id="tutorCancelEditRow" class="hidden" style="margin-top:6px">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="resetAdminTutorForm()">Cancel Edit (Switch to Add New)</button>
+          </div>
+        </form>
+
+        <div class="table-wrap" style="margin-bottom:12px">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Tutor Name</th>
+                <th>Login ID</th>
+                <th>Assigned Lab(s)</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="adminTutorsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" onclick="closeAdminModal()">Done</button>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <script>
+    window.CURRENT_USER = {{ user | tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

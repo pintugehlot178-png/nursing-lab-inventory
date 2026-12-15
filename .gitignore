@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local SQLite database & secrets (cloud uses Neon PostgreSQL + env vars)
+data/*.db
+data/.secret_key
+data/.jd_lab_secret_key
+.env
+
+# OS / IDE
+.DS_Store
+Thumbs.db

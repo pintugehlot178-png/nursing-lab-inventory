@@ -12,6 +12,8 @@ class NursingLabInventoryTests(unittest.TestCase):
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.orig_db_path = db.DB_PATH
         self.orig_data_dir = db.DATA_DIR
+        self.orig_db_url = os.environ.pop("DATABASE_URL", None)
+        self.orig_pg_url = os.environ.pop("POSTGRES_URL", None)
         db.DATA_DIR = self.tmp_dir.name
         db.DB_PATH = os.path.join(self.tmp_dir.name, "test.db")
         db.init_db()
@@ -21,6 +23,10 @@ class NursingLabInventoryTests(unittest.TestCase):
     def tearDown(self):
         db.DB_PATH = self.orig_db_path
         db.DATA_DIR = self.orig_data_dir
+        if self.orig_db_url is not None:
+            os.environ["DATABASE_URL"] = self.orig_db_url
+        if self.orig_pg_url is not None:
+            os.environ["POSTGRES_URL"] = self.orig_pg_url
         self.tmp_dir.cleanup()
 
     def login_as(self, username, password):

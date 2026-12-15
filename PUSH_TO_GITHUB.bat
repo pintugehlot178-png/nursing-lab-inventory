@@ -11,7 +11,7 @@ where git >nul 2>nul
 if errorlevel 1 (
     echo [ERROR] Git is not installed on this PC!
     pause
-    exit /b
+    exit /b 1
 )
 
 if not exist ".git" (
@@ -23,8 +23,9 @@ echo [1/3] Staging all updates...
 git add -A
 
 echo.
+set "commit_msg="
 set /p commit_msg="Enter update description (or press Enter): "
-if "%commit_msg%"=="" set commit_msg=Update J & D Lab Inventory portal
+if "%commit_msg%"=="" set "commit_msg=Update J and D Lab Inventory portal"
 
 echo.
 echo [2/3] Committing: %commit_msg%
@@ -41,8 +42,12 @@ if errorlevel 1 (
 git push -u origin main
 if errorlevel 1 (
     echo.
-    echo Notice: Retrying push to main branch...
-    git push origin main --force
+    echo [ERROR] Upload failed!
+    echo Make sure you created the repository named "nursing-lab-inventory" at:
+    echo https://github.com/new  ^(logged in as pintugehlot178-png^)
+    echo.
+    pause
+    exit /b 1
 )
 
 echo.

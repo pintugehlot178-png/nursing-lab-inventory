@@ -10,14 +10,32 @@ from datetime import date
 import db
 
 LAB_DEFINITIONS = [
-    ("Community", "COM"),
-    ("OBG Lab", "OBG"),
-    ("Child Health Lab", "PED"),
-    ("Nutrition Lab", "NUT"),
-    ("AV Aids Lab", "AVA"),
-    ("Foundation", "FND"),
-    ("Anatomy & Physiology", "ANA"),
-    ("Central Store", "STR"),
+    ("Community Health Nursing", "COHN"),
+    ("Obsterics and Gynaecological Nursing", "OBG"),
+    ("Paediatric Nursing", "PN"),
+    ("Nutrition Lab", "NL"),
+    ("AV AIDS Lab", "AVAD"),
+    ("Fundamentals of Nursing", "FON"),
+    ("Anatomy & Physiology", "APL"),
+]
+
+SOURCE_TO_TARGET_LAB = {
+    "Community": "Community Health Nursing",
+    "OBG Lab": "Obsterics and Gynaecological Nursing",
+    "Child Health Lab": "Paediatric Nursing",
+    "Nutrition Lab": "Nutrition Lab",
+    "AV Aids Lab": "AV AIDS Lab",
+    "Foundation": "Fundamentals of Nursing",
+    "Anatomy & Physiology": "Anatomy & Physiology",
+}
+
+DUPLICATE_TEMP_LABS = [
+    "Foundation",
+    "Community",
+    "OBG Lab",
+    "Child Health Lab",
+    "AV Aids Lab",
+    "OBG/Pedia",
 ]
 
 # Tuple format: (lab_name, item_name, qty, is_dummy_or_asset, status, notes)
@@ -604,49 +622,38 @@ def run_import(sqlite_only=False):
     conn = db.get_connection()
     today_str = date.today().isoformat()
     try:
-        # 1. Ensure all 8 labs exist
+        # 1. Ensure all 7 institute labs exist (preserving user-created labs & tutor assignments)
         for lab_name, prefix in LAB_DEFINITIONS:
             conn.execute(
                 "INSERT INTO labs (lab_name, lab_code_prefix, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                 (lab_name, prefix, today_str),
             )
 
-        # 2. Remove legacy placeholder OBG/Pedia lab if present and replace tutor assignments
-        obg_pedia = conn.execute("SELECT lab_id FROM labs WHERE lab_name = 'OBG/Pedia'").fetchone()
-        if obg_pedia:
-            obg_id = conn.execute("SELECT lab_id FROM labs WHERE lab_name = 'OBG Lab'").fetchone()
-            ped_id = conn.execute("SELECT lab_id FROM labs WHERE lab_name = 'Child Health Lab'").fetchone()
-            assigned_users = conn.execute(
-                "SELECT user_id FROM tutor_labs WHERE lab_id = ?", (obg_pedia["lab_id"],)
-            ).fetchall()
-            for u in assigned_users:
-                if obg_id:
-                    conn.execute(
-                        "INSERT INTO tutor_labs (user_id, lab_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                        (u["user_id"], obg_id["lab_id"]),
-                    )
-                if ped_id:
-                    conn.execute(
-                        "INSERT INTO tutor_labs (user_id, lab_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                        (u["user_id"], ped_id["lab_id"]),
-                    )
-            conn.execute("DELETE FROM labs WHERE lab_id = ?", (obg_pedia["lab_id"],))
+        # 2. Remove any duplicate placeholder labs from earlier runs without touching user tutors
+        for dup_lab in DUPLICATE_TEMP_LABS:
+            conn.execute("DELETE FROM labs WHERE lab_name = ?", (dup_lab,))
 
-        # 3. Clear old sample items/logs so real J & D Institute data is clean and exact
+        # 3. Clear old items/logs so real J & D Institute data is clean and exact
         conn.execute("DELETE FROM damage_audit")
         conn.execute("DELETE FROM issue_register")
         conn.execute("DELETE FROM stock_in")
         conn.execute("DELETE FROM items")
 
-        # 4. Insert all real items with sequential lab-prefixed item codes
+        # 4. Insert all real items into the user's exact labs with their lab prefixes
         prefix_map = dict(LAB_DEFINITIONS)
+        # Prefer prefix stored in DB if user customized it
+        for r in conn.execute("SELECT lab_name, lab_code_prefix FROM labs").fetchall():
+            if r["lab_name"] in prefix_map:
+                prefix_map[r["lab_name"]] = r["lab_code_prefix"]
+
         counters = {lab: 0 for lab, _ in LAB_DEFINITIONS}
         batch = []
-        for lab_name, item_name, qty, is_dummy, status, notes in ITEMS_DATA:
-            counters[lab_name] += 1
-            code = f"{prefix_map[lab_name]}-{counters[lab_name]:03d}"
-            min_qty = 1 if qty > 0 else 1
-            batch.append((code, item_name, lab_name, is_dummy, qty, min_qty, status, notes))
+        for src_lab, item_name, qty, is_dummy, status, notes in ITEMS_DATA:
+            target_lab = SOURCE_TO_TARGET_LAB[src_lab]
+            counters[target_lab] += 1
+            code = f"{prefix_map[target_lab]}-{counters[target_lab]:03d}"
+            min_qty = 1
+            batch.append((code, item_name, target_lab, is_dummy, qty, min_qty, status, notes))
 
         if conn.backend == "sqlite":
             conn.executemany(

@@ -2,12 +2,15 @@ import csv
 import functools
 import io
 import json
+import mimetypes
 import os
 import re
 import secrets
 from datetime import date, datetime
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+
+mimetypes.add_type("image/webp", ".webp")
 
 from db import (
     DATA_DIR,

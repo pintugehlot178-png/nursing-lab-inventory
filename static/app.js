@@ -401,14 +401,26 @@ async function loadStockTable() {
   renderStockTable(data.items);
 }
 
+function setTextIfExists(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
 function updateSummaryCards(s) {
-  document.getElementById("statTotalItems").textContent = s.total_items;
-  document.getElementById("statTotalUnits").textContent = `${s.total_units} total units`;
-  document.getElementById("statIssuedOut").textContent = s.currently_issued_out;
-  document.getElementById("statIssuedQty").textContent = `${s.currently_issued_qty} units active`;
-  document.getElementById("statAlerts").textContent = s.low_stock_alerts;
-  document.getElementById("statAlertsSub").textContent = `${s.low_stock_count} low · ${s.expiring_count} expiring ≤60d`;
-  document.getElementById("statDamaged").textContent = s.damaged_under_repair;
+  setTextIfExists("statTotalItems", s.total_items);
+  setTextIfExists("statTotalUnits", `${s.total_units} total units`);
+  setTextIfExists("statIssuedOut", s.currently_issued_out);
+  setTextIfExists("statIssuedQty", `${s.currently_issued_qty} units active`);
+  setTextIfExists("statAlerts", s.low_stock_alerts);
+  setTextIfExists("statAlertsSub", `${s.low_stock_count} low · ${s.expiring_count} expiring ≤60d`);
+  setTextIfExists("statDamaged", s.damaged_under_repair);
+  setTextIfExists("dashTotalItems", s.total_items);
+  setTextIfExists("dashTotalUnits", `${s.total_units} total units`);
+  setTextIfExists("dashIssuedOut", s.currently_issued_out);
+  setTextIfExists("dashIssuedQty", `${s.currently_issued_qty} units active`);
+  setTextIfExists("dashAlerts", s.low_stock_alerts);
+  setTextIfExists("dashAlertsSub", `${s.low_stock_count} low · ${s.expiring_count} expiring ≤60d`);
+  setTextIfExists("dashDamaged", s.damaged_under_repair);
 }
 
 function statusBadge(status) {
@@ -1476,17 +1488,32 @@ function quickRestockFromDash(itemId) {
 /* ==================== REFRESH ALL ==================== */
 
 async function refreshAll() {
-  await loadLabs();
-  await loadMasterItems();
-  await Promise.all([
-    loadDashboard(),
-    loadStockTable(),
-    loadStockInTable(),
-    loadIssuesTable(),
-    loadBiAnnualAuditSchedule(),
-    loadDamageTable(),
-    state.activeTab === "reports" ? renderReportPreview() : Promise.resolve(),
-  ]);
+  try {
+    await loadLabs();
+    await loadMasterItems();
+    const hasStockFilters =
+      document.getElementById("stockSearch").value.trim() ||
+      document.getElementById("stockLabFilter").value ||
+      document.getElementById("stockStatusFilter").value ||
+      document.getElementById("stockAlertOnly").checked;
+    await Promise.all([
+      hasStockFilters
+        ? loadStockTable()
+        : Promise.resolve().then(() => {
+            state.filteredStockItems = state.allItems;
+            renderStockTable(state.allItems);
+          }),
+      loadDashboard(),
+      loadStockInTable(),
+      loadIssuesTable(),
+      loadBiAnnualAuditSchedule(),
+      loadDamageTable(),
+      state.activeTab === "reports" ? renderReportPreview() : Promise.resolve(),
+    ]);
+  } catch (err) {
+    console.error("refreshAll failed:", err);
+    showToast(err.message || "Failed to load portal data.", "error");
+  }
 }
 
 /* ==================== EVENT BINDINGS ==================== */

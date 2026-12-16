@@ -563,6 +563,38 @@ def create_lab():
         conn.close()
 
 
+@app.route("/api/labs/<int:lab_id>", methods=["DELETE"])
+@admin_required
+def delete_lab(lab_id):
+    force = request.args.get("force", "0") == "1"
+    conn = get_connection()
+    try:
+        lab = conn.execute("SELECT * FROM labs WHERE lab_id = ?", (lab_id,)).fetchone()
+        if not lab:
+            return jsonify({"error": "Lab not found."}), 404
+
+        lab_name = lab["lab_name"]
+        item_count = conn.execute(
+            "SELECT COUNT(*) FROM items WHERE lab_name = ?", (lab_name,)
+        ).fetchone()[0]
+
+        if item_count > 0 and not force:
+            return jsonify({
+                "error": f"Lab '{lab_name}' still has {item_count} item(s). Confirm to delete the lab and all its items.",
+                "requires_force": True,
+                "item_count": item_count,
+            }), 409
+
+        if item_count > 0:
+            conn.execute("DELETE FROM items WHERE lab_name = ?", (lab_name,))
+        conn.execute("DELETE FROM issue_register WHERE lab_name = ?", (lab_name,))
+        conn.execute("DELETE FROM labs WHERE lab_id = ?", (lab_id,))
+        conn.commit()
+        return jsonify({"message": f"Deleted lab '{lab_name}'."})
+    finally:
+        conn.close()
+
+
 @app.route("/api/admin/tutors", methods=["GET"])
 @admin_required
 def list_tutors():
@@ -586,7 +618,13 @@ def list_tutors():
             ).fetchall()
             ud["assigned_labs"] = [r["lab_name"] for r in lab_rows]
             result.append(ud)
-        return jsonify({"tutors": result, "labs": get_all_labs(conn)})
+
+        labs = get_all_labs(conn)
+        for l in labs:
+            l["item_count"] = conn.execute(
+                "SELECT COUNT(*) FROM items WHERE lab_name = ?", (l["lab_name"],)
+            ).fetchone()[0]
+        return jsonify({"tutors": result, "labs": labs})
     finally:
         conn.close()
 
@@ -824,6 +862,25 @@ def update_item(item_id):
         if is_unique_violation(exc):
             return jsonify({"error": f"Item code '{item_code}' already exists."}), 409
         return jsonify({"error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/api/items/<int:item_id>", methods=["DELETE"])
+@login_required(api=True)
+def delete_item(item_id):
+    conn = get_connection()
+    try:
+        user = get_current_user(conn)
+        existing = conn.execute("SELECT * FROM items WHERE item_id = ?", (item_id,)).fetchone()
+        if not existing:
+            return jsonify({"error": "Item not found."}), 404
+        if existing["lab_name"] not in user["assigned_labs"]:
+            return jsonify({"error": "Access denied to this item's lab."}), 403
+
+        conn.execute("DELETE FROM items WHERE item_id = ?", (item_id,))
+        conn.commit()
+        return jsonify({"message": f"Deleted item {existing['item_code']} ({existing['item_name']})."})
     finally:
         conn.close()
 

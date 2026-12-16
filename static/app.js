@@ -454,8 +454,9 @@ function renderStockTable(items) {
           <td>${statusBadge(it.status)}</td>
           <td>${alerts.length ? alerts.join(" ") : '<span class="muted-text">—</span>'}</td>
           <td class="muted-text">${escapeHtml(it.notes)}</td>
-          <td class="no-print">
+          <td class="no-print" style="white-space:nowrap">
             <button type="button" class="btn btn-outline btn-sm" onclick="openItemModal(${it.item_id})">Edit</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteItem(${it.item_id}, '${escapeHtml(it.item_code)}', '${escapeHtml(it.item_name).replace(/'/g, "\\'")}')">Delete</button>
           </td>
         </tr>
       `;
@@ -528,6 +529,7 @@ async function openItemModal(itemId = null) {
     document.getElementById("modalStatus").value = it.status;
     document.getElementById("modalIsDummy").checked = !!it.is_dummy_or_asset;
     document.getElementById("modalNotes").value = it.notes || "";
+    document.getElementById("modalDeleteItemBtn").classList.remove("hidden");
   } else {
     title.textContent = "+ Add New Item";
     document.getElementById("itemModalForm").reset();
@@ -536,6 +538,7 @@ async function openItemModal(itemId = null) {
     document.getElementById("modalAvailQty").value = 1;
     document.getElementById("modalMinQty").value = 1;
     document.getElementById("modalStatus").value = "Available";
+    document.getElementById("modalDeleteItemBtn").classList.add("hidden");
     await refreshAutoCode();
   }
   modal.classList.remove("hidden");
@@ -544,6 +547,64 @@ async function openItemModal(itemId = null) {
 
 function closeItemModal() {
   document.getElementById("itemModal").classList.add("hidden");
+}
+
+async function deleteItem(itemId, itemCode, itemName) {
+  const msg = `Delete item ${itemCode} (${itemName})?\nThis will also remove its stock-in, issue, and damage/audit history.`;
+  if (!window.confirm(msg)) return false;
+  try {
+    const res = await apiFetch(`/api/items/${itemId}`, { method: "DELETE" });
+    showToast(res.message);
+    await refreshAll();
+    return true;
+  } catch (err) {
+    showToast(err.message, "error");
+    return false;
+  }
+}
+
+async function deleteModalItem() {
+  const id = Number(document.getElementById("modalItemId").value);
+  const code = document.getElementById("modalItemCode").value;
+  const name = document.getElementById("modalItemName").value;
+  if (!id) return;
+  const ok = await deleteItem(id, code, name);
+  if (ok) closeItemModal();
+}
+
+async function deleteLab(labId, labName, itemCount = 0) {
+  if (itemCount > 0) {
+    const okForce = window.confirm(
+      `Lab "${labName}" has ${itemCount} item(s). Deleting this lab will also permanently delete all ${itemCount} item(s) and unassign tutors. Continue?`
+    );
+    if (!okForce) return;
+  } else {
+    if (!window.confirm(`Delete lab "${labName}"?`)) return;
+  }
+  try {
+    const res = await apiFetch(`/api/labs/${labId}?force=${itemCount > 0 ? "1" : "0"}`, {
+      method: "DELETE",
+    });
+    showToast(res.message);
+    await refreshAll();
+    if (!document.getElementById("adminModal")?.classList.contains("hidden")) {
+      await loadAdminTutors();
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function deleteSelectedStockLab() {
+  const selectedName = document.getElementById("stockLabFilter").value;
+  if (!selectedName) {
+    openAdminModal();
+    return;
+  }
+  const labObj = state.labs.find((l) => l.lab_name === selectedName);
+  if (!labObj) return;
+  const itemCount = state.allItems.filter((it) => it.lab_name === selectedName).length;
+  await deleteLab(labObj.lab_id, labObj.lab_name, itemCount);
 }
 
 /* ==================== TAB 2: STOCK IN ==================== */
@@ -578,6 +639,28 @@ async function loadStockInTable() {
       </tr>`
     )
     .join("");
+
+  const labsBody = document.getElementById("adminLabsBody");
+  if (labsBody) {
+    if (!data.labs.length) {
+      labsBody.innerHTML = `<tr><td colspan="5" class="muted-text">No labs found.</td></tr>`;
+    } else {
+      labsBody.innerHTML = data.labs
+        .map(
+          (l) => `
+          <tr>
+            <td><strong>${escapeHtml(l.lab_name)}</strong></td>
+            <td class="code-cell">${escapeHtml(l.lab_code_prefix)}</td>
+            <td class="num">${l.item_count ?? 0}</td>
+            <td class="muted-text">${escapeHtml(l.created_at || "")}</td>
+            <td>
+              <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteLab(${l.lab_id}, '${escapeHtml(l.lab_name).replace(/'/g, "\\'")}', ${l.item_count ?? 0})">Delete</button>
+            </td>
+          </tr>`
+        )
+        .join("");
+    }
+  }
 }
 
 function resetStockInFilters() {
@@ -1163,6 +1246,28 @@ async function loadAdminTutors() {
       </tr>`
     )
     .join("");
+
+  const labsBody = document.getElementById("adminLabsBody");
+  if (labsBody) {
+    if (!data.labs.length) {
+      labsBody.innerHTML = `<tr><td colspan="5" class="muted-text">No labs found.</td></tr>`;
+    } else {
+      labsBody.innerHTML = data.labs
+        .map(
+          (l) => `
+          <tr>
+            <td><strong>${escapeHtml(l.lab_name)}</strong></td>
+            <td class="code-cell">${escapeHtml(l.lab_code_prefix)}</td>
+            <td class="num">${l.item_count ?? 0}</td>
+            <td class="muted-text">${escapeHtml(l.created_at || "")}</td>
+            <td>
+              <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteLab(${l.lab_id}, '${escapeHtml(l.lab_name).replace(/'/g, "\\'")}', ${l.item_count ?? 0})">Delete</button>
+            </td>
+          </tr>`
+        )
+        .join("");
+    }
+  }
 }
 
 function editTutorRow(t) {

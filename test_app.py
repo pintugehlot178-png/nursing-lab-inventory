@@ -198,6 +198,39 @@ class NursingLabInventoryTests(unittest.TestCase):
         import api.index as vercel_entry
         self.assertIs(vercel_entry.app, flask_app.app)
 
+    def test_delete_item_and_delete_lab(self):
+        self.login_as("admin", "admin123")
+
+        # Create a new lab and an item in it
+        lab_res = self.client.post("/api/labs", json={"lab_name": "Temp Demo Lab", "lab_code_prefix": "TMP"})
+        self.assertEqual(lab_res.status_code, 201)
+        lab_id = lab_res.get_json()["lab"]["lab_id"]
+
+        item_res = self.client.post(
+            "/api/items",
+            json={"item_name": "Temp Item", "lab_name": "Temp Demo Lab", "available_qty": 3, "min_qty": 1},
+        )
+        self.assertEqual(item_res.status_code, 201)
+        item_id = item_res.get_json()["item_id"]
+
+        # Deleting non-empty lab without force=1 returns 409
+        del_lab_block = self.client.delete(f"/api/labs/{lab_id}")
+        self.assertEqual(del_lab_block.status_code, 409)
+
+        # Tutor cannot delete items in other labs or delete labs
+        self.client.get("/logout")
+        self.login_as("neha", "tutor123")
+        self.assertEqual(self.client.delete(f"/api/items/{item_id}").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/labs/{lab_id}").status_code, 403)
+
+        # Admin deletes item then empty lab
+        self.client.get("/logout")
+        self.login_as("admin", "admin123")
+        del_item = self.client.delete(f"/api/items/{item_id}")
+        self.assertEqual(del_item.status_code, 200)
+        del_lab_ok = self.client.delete(f"/api/labs/{lab_id}")
+        self.assertEqual(del_lab_ok.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

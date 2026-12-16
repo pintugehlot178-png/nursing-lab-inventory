@@ -716,6 +716,17 @@ body {
   background: #f1f5f9;
 }
 
+.btn-danger-outline {
+  background: #fff;
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.btn-danger-outline:hover {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
 .btn-ghost {
   background: transparent;
   color: var(--muted);
@@ -904,6 +915,11 @@ body {
   justify-content: flex-end;
   gap: 8px;
   background: #f8fafc;
+}
+
+.modal-footer-split {
+  justify-content: space-between;
+  align-items: center;
 }
 
 .return-summary {
